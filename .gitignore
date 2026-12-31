@@ -1,0 +1,5 @@
+node_modules/
+dist/
+bexio-data/
+demo-output/
+*.tgz

@@ -1,0 +1,41 @@
+{
+  "name": "bexio-export",
+  "version": "0.1.0",
+  "description": "Save all your bexio data, PDFs and files to your own computer in open formats. Read-only. Unofficial.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "bexio-export": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/*.test.ts\"",
+    "demo": "node demo/run.ts",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "bexio",
+    "backup",
+    "export",
+    "accounting",
+    "switzerland",
+    "buchhaltung",
+    "csv",
+    "cli"
+  ],
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LucaKern/bexio-export.git"
+  }
+}
