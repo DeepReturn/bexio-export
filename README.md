@@ -86,6 +86,10 @@ npm run typecheck
 There are no runtime dependencies, and we would like to keep it that way. Endpoints are listed in
 [`src/resources.ts`](src/resources.ts). Never put real bexio data in an issue or a test.
 
+## Maintainer
+
+[Luca Kern](https://github.com/LucaKern), [DeepReturn](https://github.com/DeepReturn)
+
 ## License
 
 [MIT](LICENSE)
