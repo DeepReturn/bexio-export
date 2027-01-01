@@ -4,7 +4,7 @@ import { isRow } from "./paging.ts";
 export function toCsv(rows: Row[], delimiter: string): string {
   const flat = rows.map((row) => flatten(row));
   const columns = [...new Set(flat.flatMap((row) => Object.keys(row)))];
-  const lines = [columns, ...flat.map((row) => columns.map((column) => row[column] ?? ""))];
+  const lines = [columns.map(guardFormula), ...flat.map((row) => columns.map((column) => row[column] ?? ""))];
   // Excel needs the byte order mark to read umlauts correctly.
   return "\uFEFF" + lines.map((cells) => cells.map((cell) => escape(cell, delimiter)).join(delimiter)).join("\r\n") + "\r\n";
 }
