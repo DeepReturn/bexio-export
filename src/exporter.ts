@@ -121,12 +121,34 @@ export class Exporter {
   }
   readonly #tables = new Map<string, Row[]>();
 
+  /**
+   * A list another area needs. When --only or --skip left it out it is fetched for use in memory only:
+   * it is not written and stays "skipped". A failed fetch is a problem of the area that needs it.
+   */
+  async #needed(name: string, what: string): Promise<Row[] | undefined> {
+    const known = this.#tables.get(name) ?? this.#borrowed.get(name);
+    if (known) return known;
+    const list = LISTS.find((entry) => entry.name === name);
+    if (!list) return undefined;
+    try {
+      const rows = await fetchAll(this.#client, list.path, list.paging, list.query);
+      this.#borrowed.set(name, rows);
+      return rows;
+    } catch (error) {
+      if (error instanceof FatalError) throw error;
+      this.#problem(`${what}, ${name} could not be loaded`, error);
+      return undefined;
+    }
+  }
+  readonly #borrowed = new Map<string, Row[]>();
+
   /** The journal only has account ids. This adds the numbers and names other software needs. */
   async #readableJournal(): Promise<void> {
     const journal = this.#tables.get("journal");
-    const accounts = this.#tables.get("accounts");
-    const currencies = this.#tables.get("currencies");
-    if (!journal || !accounts || !currencies) return;
+    if (!journal) return;
+    const accounts = await this.#needed("accounts", "journal_readable: not written");
+    const currencies = await this.#needed("currencies", "journal_readable: not written");
+    if (!accounts || !currencies) return;
     const account = new Map(accounts.map((row) => [row.id, row]));
     const currency = new Map(currencies.map((row) => [row.id, row.name ?? null]));
     const rows = journal.map((entry): Row => {
@@ -255,7 +277,8 @@ export class Exporter {
     await this.#table("employees", employees);
 
     const years = new Set<number>();
-    for (const row of this.#tables.get("calendar_years") ?? []) {
+    const calendarYears = await this.#needed("calendar_years", "employee_absences: only the current year was exported");
+    for (const row of calendarYears ?? []) {
       const year = Number(String(row.start ?? "").slice(0, 4));
       if (year > 1900) years.add(year);
     }
