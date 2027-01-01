@@ -65,6 +65,7 @@ my-bexio-data/
 Not included, because [bexio's API](https://docs.bexio.com) has no documented way to read them:
 
 - Credit notes as separate documents, and PDFs of deliveries and purchase orders
+- The lines and totals of purchase orders. Only the supplier, dates, texts and settings are included.
 - Imported bank transactions
 - Employees who have left, with their absences and payslips. bexio only lists active employees.
 

@@ -46,9 +46,14 @@ Lohnabrechnungen werden nur mit `--payslips-from 2024-01` gespeichert, ab dem Mo
 | `files/` | Deine hochgeladenen Belege und Dateien, nach Jahr |
 | `manifest.json` | Was gespeichert wurde, was fehlt, und eine Prüfsumme für jede Datei |
 
-Nicht dabei, weil die [Schnittstelle von bexio](https://docs.bexio.com) dafür nichts anbietet: Gutschriften als eigene
-Dokumente, PDFs von Lieferscheinen und Bestellungen, importierte Banktransaktionen sowie ausgetretene Mitarbeitende mit
-ihren Lohnabrechnungen. Lade diese vor einer Kündigung in bexio von Hand herunter.
+Nicht dabei, weil die [Schnittstelle von bexio](https://docs.bexio.com) dafür nichts anbietet:
+
+- Gutschriften als eigene Dokumente, und PDFs von Lieferscheinen und Bestellungen
+- Positionen und Beträge von Bestellungen an Lieferanten
+- Importierte Banktransaktionen
+- Ausgetretene Mitarbeitende mit ihren Absenzen und Lohnabrechnungen
+
+Lade diese vor einer Kündigung in bexio von Hand herunter.
 
 Ob nichts fehlt und nichts verändert wurde, prüfst du so:
 
