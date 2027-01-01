@@ -267,11 +267,12 @@ test("command line: exit codes, verify and private file rights", async (t) => {
   const env = { BEXIO_TOKEN: "secret-token", BEXIO_API_URL: mock.url };
 
   assert.match((await cli(["--out", out])).output, /No token/);
-  assert.match((await cli(["--only", "invoice", "--out", out], env)).output, /does not know "invoice"/);
+  assert.match((await cli(["--only", "invoice", "--out", out], env)).output, /does not know "invoice"\. Similar names: invoices\./);
+  assert.match((await cli(["--outt", out], env)).output, /^Unknown option "--outt"\. Run the same command with --help/);
   const first = await cli(["--out", out], env);
   assert.equal(first.code, 0, first.output);
   assert.match(first.output, /✓ invoices: 7/);
-  assert.match(first.output, /Payslips were not downloaded/);
+  assert.match(first.output, /Payslips are NOT saved/);
   const checked = await cli(["check"], env);
   assert.equal(checked.code, 0, checked.output);
   assert.match(checked.output, /belongs to "Muster GmbH"\. Nothing was saved/);

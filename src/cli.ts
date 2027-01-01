@@ -41,6 +41,8 @@ Exit codes
   0 complete, 1 stopped, 2 finished with problems (listed in manifest.json)
 `;
 
+const SEE_HELP = "Run the same command with --help to see everything you can use.";
+
 function wrap(names: string[]): string {
   const lines = [""];
   for (const name of names) {
@@ -50,28 +52,38 @@ function wrap(names: string[]): string {
   return lines.join(",\n  ");
 }
 
+function parseCommand() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        out: { type: "string", short: "o", default: "bexio-data" },
+        only: { type: "string" },
+        skip: { type: "string" },
+        "no-pdf": { type: "boolean", default: false },
+        "payslips-from": { type: "string" },
+        refresh: { type: "boolean", default: false },
+        delimiter: { type: "string", default: ";" },
+        help: { type: "boolean", short: "h" },
+        version: { type: "boolean", short: "v" },
+      },
+    });
+  } catch (error) {
+    // Node's own message explains a way around that only confuses here.
+    const option = /^Unknown option '([^']+)'/.exec(describe(error))?.[1];
+    throw new FatalError(option ? `Unknown option "${option}". ${SEE_HELP}` : describe(error));
+  }
+}
+
 async function main(): Promise<number> {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      out: { type: "string", short: "o", default: "bexio-data" },
-      only: { type: "string" },
-      skip: { type: "string" },
-      "no-pdf": { type: "boolean", default: false },
-      "payslips-from": { type: "string" },
-      refresh: { type: "boolean", default: false },
-      delimiter: { type: "string", default: ";" },
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "v" },
-    },
-  });
+  const { values, positionals } = parseCommand();
   const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
   if (values.help) return print(HELP);
   if (values.version) return print(version);
 
   if (positionals[0] === "verify" && positionals.length <= 2) return runVerify(resolve(positionals[1] ?? values.out));
   const checkOnly = positionals[0] === "check" && positionals.length === 1;
-  if (positionals.length > 0 && !checkOnly) throw new FatalError(`Unknown command "${positionals.join(" ")}". See bexio-export --help.`);
+  if (positionals.length > 0 && !checkOnly) throw new FatalError(`Unknown command "${positionals.join(" ")}". ${SEE_HELP}`);
 
   const only = names(values.only, "--only");
   const skip = names(values.skip, "--skip");
@@ -148,7 +160,7 @@ function notes(manifest: Manifest, payslips: boolean): string[] {
       : []),
     ...(skipped.length ? [`Left out by your options: ${skipped.length} area(s), marked "skipped" in manifest.json.`] : []),
     ...(payroll?.status === "ok" && payroll.count > 0 && !payslips
-      ? ["Payslips were not downloaded. Add --payslips-from with a month, such as 2024-01, to get them."]
+      ? ["Payslips are NOT saved. To get them, run the same command with --payslips-from and your first month with salaries, such as 2024-01."]
       : []),
   ];
 }
@@ -166,7 +178,9 @@ function names(value: string | undefined, option: string): string[] | undefined 
   const list = value.split(",").map((name) => name.trim()).filter(Boolean);
   const unknown = list.filter((name) => !GROUPS.includes(name));
   if (list.length === 0 || unknown.length > 0) {
-    throw new FatalError(`${option} does not know "${unknown.join(", ")}". See bexio-export --help.`);
+    const similar = GROUPS.filter((name) => unknown.some((wrong) => wrong.length >= 4 && name.startsWith(wrong.toLowerCase().slice(0, 4))));
+    const hint = similar.length ? ` Similar names: ${similar.join(", ")}.` : "";
+    throw new FatalError(`${option} does not know "${unknown.join(", ")}".${hint} ${SEE_HELP}`);
   }
   return list;
 }
