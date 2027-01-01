@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +26,9 @@ test("says so when bexio does not tell what the user may see", async (t) => {
   const store = await Store.open(join(await folder(t), "out"), "test");
   await new Exporter(client, store, { only: ["users"], pdfs: false, delimiter: ";", log: () => {} }).run();
   assert.match(store.manifest.warnings.join(), /only their own/);
+  const verified = spawnSync(process.execPath, [join(import.meta.dirname, "../src/cli.ts"), "verify", store.root], { encoding: "utf8" });
+  assert.equal(verified.status, 0);
+  assert.match(verified.stderr, /Warning: bexio did not say/);
 });
 
 test("a right with an unknown value does not count as full access", async (t) => {

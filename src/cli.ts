@@ -175,6 +175,8 @@ async function runVerify(folder: string): Promise<number> {
   const { manifest, checked, broken } = await verify(folder);
   for (const line of broken) console.error(`! ${plain(line)}`);
   console.log(`${checked - broken.length} of ${checked} files are intact.`);
+  // Exports of older versions have no warnings.
+  for (const warning of manifest.warnings ?? []) console.error(`Warning: ${plain(warning)}`);
   if (!manifest.complete) console.error("The export itself did not finish without problems. See manifest.json.");
   return broken.length > 0 || !manifest.complete ? 2 : 0;
 }
