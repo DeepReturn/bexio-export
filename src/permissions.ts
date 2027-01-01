@@ -17,6 +17,9 @@ const RIGHTS: Record<string, string> = {
   notes: "history",
 };
 
+export const RIGHTS_UNKNOWN =
+  "bexio did not say whether this user sees all entries or only their own. Entries of other users could be missing. Compare the numbers with bexio.";
+
 /**
  * Areas where the user behind the token only sees their own entries. bexio answers those lists
  * without an error, so nothing else would show that entries of other users are missing.
@@ -31,7 +34,9 @@ export async function onlyOwn(client: BexioClient): Promise<Set<string> | undefi
       const values = permissions[right];
       if (!isRow(values) || values.activation === "disabled") return false;
       // The documentation calls this "view" in one place and "show" in another.
-      return values.view === "own" || values.show === "own";
+      // Anything other than "all" counts as limited, so that an unknown value does not pass as full access.
+      const seen = values.view ?? values.show;
+      return seen !== undefined && seen !== "all";
     });
     return new Set(limited.map(([area]) => area));
   } catch (error) {

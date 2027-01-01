@@ -8,6 +8,7 @@ import { check } from "./check.ts";
 import { BexioClient, FatalError, describe, plain } from "./client.ts";
 import { Exporter } from "./exporter.ts";
 import { Progress } from "./progress.ts";
+import { RIGHTS_UNKNOWN } from "./permissions.ts";
 import { GROUPS } from "./resources.ts";
 import { type Manifest, Store } from "./store.ts";
 import { verify } from "./verify.ts";
@@ -15,9 +16,12 @@ import { verify } from "./verify.ts";
 const HELP = `bexio-export: save all your bexio data to your own computer. Read-only, unofficial.
 
 Usage
-  bexio-export [options]          export into a folder, or update an earlier export
-  bexio-export check              show what your token can read, without saving anything
-  bexio-export verify [folder]    check that no exported file is missing or changed
+  npx github:DeepReturn/bexio-export [command] [options]
+
+Commands
+  (none)             export into a folder, or update an earlier export
+  check              show what your token can read, without saving anything
+  verify [folder]    check that no exported file is missing or changed
 
 Options
   -o, --out <folder>        where to save (default: bexio-data)
@@ -41,6 +45,8 @@ Exit codes
   0 complete, 1 stopped, 2 finished with problems (listed in manifest.json)
 `;
 
+const SEE_HELP = "Run the same command with --help to see everything you can use.";
+
 function wrap(names: string[]): string {
   const lines = [""];
   for (const name of names) {
@@ -50,28 +56,38 @@ function wrap(names: string[]): string {
   return lines.join(",\n  ");
 }
 
+function parseCommand() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        out: { type: "string", short: "o", default: "bexio-data" },
+        only: { type: "string" },
+        skip: { type: "string" },
+        "no-pdf": { type: "boolean", default: false },
+        "payslips-from": { type: "string" },
+        refresh: { type: "boolean", default: false },
+        delimiter: { type: "string", default: ";" },
+        help: { type: "boolean", short: "h" },
+        version: { type: "boolean", short: "v" },
+      },
+    });
+  } catch (error) {
+    // Node's own message explains a way around that only confuses here.
+    const option = /^Unknown option '([^']+)'/.exec(describe(error))?.[1];
+    throw new FatalError(option ? `Unknown option "${option}". ${SEE_HELP}` : describe(error));
+  }
+}
+
 async function main(): Promise<number> {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      out: { type: "string", short: "o", default: "bexio-data" },
-      only: { type: "string" },
-      skip: { type: "string" },
-      "no-pdf": { type: "boolean", default: false },
-      "payslips-from": { type: "string" },
-      refresh: { type: "boolean", default: false },
-      delimiter: { type: "string", default: ";" },
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "v" },
-    },
-  });
+  const { values, positionals } = parseCommand();
   const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
   if (values.help) return print(HELP);
   if (values.version) return print(version);
 
   if (positionals[0] === "verify" && positionals.length <= 2) return runVerify(resolve(positionals[1] ?? values.out));
   const checkOnly = positionals[0] === "check" && positionals.length === 1;
-  if (positionals.length > 0 && !checkOnly) throw new FatalError(`Unknown command "${positionals.join(" ")}". See bexio-export --help.`);
+  if (positionals.length > 0 && !checkOnly) throw new FatalError(`Unknown command "${positionals.join(" ")}". ${SEE_HELP}`);
 
   const only = names(values.only, "--only");
   const skip = names(values.skip, "--skip");
@@ -114,9 +130,10 @@ async function main(): Promise<number> {
     onProgress: (what, done, total) => progress.update(what, done, total),
   }).run();
 
-  const { problems, files } = store.manifest;
+  const { problems, warnings, files } = store.manifest;
   console.log(`\nSaved ${Object.keys(files).length} files to ${folder}`);
   for (const note of notes(store.manifest, payslipsFrom !== undefined)) console.log(note);
+  for (const warning of warnings) console.error(`Warning: ${warning}`);
   if (problems.length === 0) return 0;
   console.error(`\n${problems.length} problem(s), so this export is not complete:`);
   for (const problem of problems.slice(0, 20)) console.error(`  ${plain(problem)}`);
@@ -126,10 +143,11 @@ async function main(): Promise<number> {
 
 async function runCheck(client: BexioClient): Promise<number> {
   const signs = { ok: "✓", "only own entries": "!", "not available": "-", failed: "!" };
-  const { company, blocked } = await check(client, (name, access, detail) =>
+  const { company, blocked, rightsKnown } = await check(client, (name, access, detail) =>
     console.log(`${signs[access]} ${name}${access === "ok" ? "" : `: ${access}${detail ? ` (${plain(detail)})` : ""}`}`),
   );
   console.log(`\nThe token works${company ? ` and belongs to "${plain(company)}"` : ""}. Nothing was saved.`);
+  if (!rightsKnown) console.error(`Warning: ${RIGHTS_UNKNOWN}`);
   if (blocked === 0) return 0;
   console.error(`${blocked} area(s) marked with ! cannot be read or only in part, so an export would not be complete.`);
   return 2;
@@ -148,7 +166,7 @@ function notes(manifest: Manifest, payslips: boolean): string[] {
       : []),
     ...(skipped.length ? [`Left out by your options: ${skipped.length} area(s), marked "skipped" in manifest.json.`] : []),
     ...(payroll?.status === "ok" && payroll.count > 0 && !payslips
-      ? ["Payslips were not downloaded. Add --payslips-from with a month, such as 2024-01, to get them."]
+      ? ["Payslips are NOT saved. To get them, run the same command with --payslips-from and your first month with salaries, such as 2024-01."]
       : []),
   ];
 }
@@ -157,6 +175,8 @@ async function runVerify(folder: string): Promise<number> {
   const { manifest, checked, broken } = await verify(folder);
   for (const line of broken) console.error(`! ${plain(line)}`);
   console.log(`${checked - broken.length} of ${checked} files are intact.`);
+  // Exports of older versions have no warnings.
+  for (const warning of manifest.warnings ?? []) console.error(`Warning: ${plain(warning)}`);
   if (!manifest.complete) console.error("The export itself did not finish without problems. See manifest.json.");
   return broken.length > 0 || !manifest.complete ? 2 : 0;
 }
@@ -166,7 +186,9 @@ function names(value: string | undefined, option: string): string[] | undefined 
   const list = value.split(",").map((name) => name.trim()).filter(Boolean);
   const unknown = list.filter((name) => !GROUPS.includes(name));
   if (list.length === 0 || unknown.length > 0) {
-    throw new FatalError(`${option} does not know "${unknown.join(", ")}". See bexio-export --help.`);
+    const similar = GROUPS.filter((name) => unknown.some((wrong) => wrong.length >= 4 && name.startsWith(wrong.toLowerCase().slice(0, 4))));
+    const hint = similar.length ? ` Similar names: ${similar.join(", ")}.` : "";
+    throw new FatalError(`${option} does not know "${unknown.join(", ")}".${hint} ${SEE_HELP}`);
   }
   return list;
 }

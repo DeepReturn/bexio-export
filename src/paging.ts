@@ -44,7 +44,21 @@ export async function fetchFirst(client: BexioClient, path: string, paging: Pagi
   return toRows((await client.getJson(path, query[paging])).body, path);
 }
 
+/** How often a list is read from the start when it changes while it is being read. */
+const MAX_ATTEMPTS = 3;
+
 async function fetchByOffset(client: BexioClient, path: string, query: Query, small: boolean): Promise<Row[]> {
+  for (let attempt = 1; ; attempt++) {
+    const rows = await fetchByOffsetOnce(client, path, query, small);
+    if (rows !== undefined) return rows;
+    if (attempt >= MAX_ATTEMPTS) {
+      throw new Error(`${path} kept changing while it was read, ${MAX_ATTEMPTS} attempts`);
+    }
+  }
+}
+
+/** Undefined when the announced total changed between two pages: entries have moved, so some were skipped or doubled. */
+async function fetchByOffsetOnce(client: BexioClient, path: string, query: Query, small: boolean): Promise<Row[] | undefined> {
   const rows: Row[] = [];
   let previous = "";
   let total: number | undefined;
@@ -52,11 +66,13 @@ async function fetchByOffset(client: BexioClient, path: string, query: Query, sm
     const { body, headers } = await client.getJson(path, { ...query, limit: MAX_LIMIT, offset: rows.length });
     const batch = toRows(body, path);
     const text = JSON.stringify(batch);
+    const announced = totalCount(headers);
+    if (announced !== undefined && total !== undefined && announced !== total) return undefined;
     // An endpoint that ignores the offset would send the same page forever.
     if (batch.length === 0 || text === previous) break;
     previous = text;
     rows.push(...batch);
-    total = totalCount(headers) ?? total;
+    total = announced ?? total;
     if (total === undefined ? small && batch.length < DEFAULT_LIMIT : rows.length >= total) break;
   }
   checkCount(path, rows.length, total);
@@ -67,10 +83,15 @@ async function fetchEnvelope(client: BexioClient, path: string, query: Query): P
   const rows: Row[] = [];
   // Leave the page out of the first request, so that the API says where its numbering starts.
   let page: number | undefined;
+  let previous = "";
   for (;;) {
     const { body } = await client.getJson(path, { ...query, limit: DEFAULT_LIMIT, ...(page === undefined ? {} : { page }) });
     const paging = isRow(body) && isRow(body.paging) ? body.paging : undefined;
     const batch = toRows(body, path);
+    const text = JSON.stringify(batch);
+    // An endpoint that ignores the page would otherwise fill the list with copies of one page.
+    if (batch.length > 0 && text === previous) throw new Error(`${path} sent the same page twice`);
+    previous = text;
     rows.push(...batch);
     const total = typeof paging?.item_count === "number" ? paging.item_count : undefined;
     if (batch.length === 0 || total === undefined || rows.length >= total) {

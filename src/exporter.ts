@@ -1,7 +1,7 @@
 import { ApiError, type BexioClient, FatalError, type Json, type Row, describe } from "./client.ts";
 import { toCsv } from "./csv.ts";
 import { fetchAll, isRow } from "./paging.ts";
-import { onlyOwn } from "./permissions.ts";
+import { RIGHTS_UNKNOWN, onlyOwn } from "./permissions.ts";
 import { DOCUMENTS, type DocumentResource, LISTS } from "./resources.ts";
 import { type Store, safeName } from "./store.ts";
 
@@ -40,7 +40,7 @@ export class Exporter {
     try {
       await this.#company();
       this.#limited = await onlyOwn(this.#client);
-      if (!this.#limited) this.#options.log("- could not find out whether this user sees all entries or only their own");
+      if (!this.#limited) manifest.warnings.push(RIGHTS_UNKNOWN);
       for (const list of LISTS) {
         await this.#resource(list.name, list.optional, async () => {
           const rows = await fetchAll(this.#client, list.path, list.paging, list.query);
@@ -121,12 +121,36 @@ export class Exporter {
   }
   readonly #tables = new Map<string, Row[]>();
 
+  /**
+   * A list another area needs. When --only or --skip left it out it is fetched for use in memory only:
+   * it is not written and stays "skipped". A failed fetch is a problem of the area that needs it.
+   */
+  async #needed(name: string, what: string): Promise<Row[] | undefined> {
+    const known = this.#tables.get(name) ?? this.#borrowed.get(name);
+    if (known) return known;
+    // It was asked for and failed, so it is already listed as a problem.
+    if (this.#store.manifest.resources[name]?.status !== "skipped") return undefined;
+    const list = LISTS.find((entry) => entry.name === name);
+    if (!list) return undefined;
+    try {
+      const rows = await fetchAll(this.#client, list.path, list.paging, list.query);
+      this.#borrowed.set(name, rows);
+      return rows;
+    } catch (error) {
+      if (error instanceof FatalError) throw error;
+      this.#problem(`${what}, ${name} could not be loaded`, error);
+      return undefined;
+    }
+  }
+  readonly #borrowed = new Map<string, Row[]>();
+
   /** The journal only has account ids. This adds the numbers and names other software needs. */
   async #readableJournal(): Promise<void> {
     const journal = this.#tables.get("journal");
-    const accounts = this.#tables.get("accounts");
-    const currencies = this.#tables.get("currencies");
-    if (!journal || !accounts || !currencies) return;
+    if (!journal) return;
+    const accounts = await this.#needed("accounts", "journal_readable: not written");
+    const currencies = await this.#needed("currencies", "journal_readable: not written");
+    if (!accounts || !currencies) return;
     const account = new Map(accounts.map((row) => [row.id, row]));
     const currency = new Map(currencies.map((row) => [row.id, row.name ?? null]));
     const rows = journal.map((entry): Row => {
@@ -229,12 +253,12 @@ export class Exporter {
   async #reminders(invoices: Row[]): Promise<void> {
     const reminders = await this.#children("invoice_reminders", "invoice_id", invoices, (id) => `/2.0/kb_invoice/${id}/kb_reminder`, "none");
     if (!this.#options.pdfs) return;
-    const stems = new Map(invoices.map((invoice) => [invoice.id ?? null, fileStem(invoice)]));
+    const byId = new Map(invoices.map((invoice) => [invoice.id ?? null, invoice]));
     await this.#pool("reminder PDFs", reminders, (reminder) => {
       const id = idOf(reminder);
       const invoiceId = reminder.invoice_id ?? null;
       return this.#pdf(
-        `documents/reminders/${stems.get(invoiceId)}_reminder_${safeName(id)}.pdf`,
+        `documents/reminders/${fileStem(byId.get(invoiceId)!, `_reminder_${id}`)}.pdf`,
         `/2.0/kb_invoice/${encodeURIComponent(String(invoiceId))}/kb_reminder/${id}/pdf`,
         // Reminders have no updated_at, so any change in their data counts as a new version.
         JSON.stringify(reminder),
@@ -255,7 +279,8 @@ export class Exporter {
     await this.#table("employees", employees);
 
     const years = new Set<number>();
-    for (const row of this.#tables.get("calendar_years") ?? []) {
+    const calendarYears = await this.#needed("calendar_years", "employee_absences: only the current year was exported");
+    for (const row of calendarYears ?? []) {
       const year = Number(String(row.start ?? "").slice(0, 4));
       if (year > 1900) years.add(year);
     }
@@ -278,7 +303,7 @@ export class Exporter {
     await this.#pool("payslips", jobs, async ({ employee, year, month }) => {
       const id = idOf(employee);
       const label = `${year}-${String(month).padStart(2, "0")}`;
-      const who = safeName(`${employee.last_name ?? ""}_${employee.first_name ?? ""}_${employee.id}`);
+      const who = safeName(`${employee.last_name ?? ""}_${employee.first_name ?? ""}`, `_${employee.id}`);
       await this.#pdf(`documents/payslips/${who}/${label}.pdf`, `/4.0/payroll/employees/${id}/paystub-pdf-download/${year}/${month}`, label, true, "application/pdf");
     });
   }
@@ -392,8 +417,8 @@ function idOf(row: Row): string {
   return encodeURIComponent(String(row.id));
 }
 
-function fileStem(document: Row): string {
-  return safeName(`${document.document_nr || "draft"}_${document.id}`);
+function fileStem(document: Row, suffix = ""): string {
+  return safeName(String(document.document_nr || "draft"), `_${document.id}${suffix}`);
 }
 
 function filePath(file: Row): string {

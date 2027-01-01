@@ -32,6 +32,8 @@ Development runs against a simulated bexio. If something doesn't work with yours
    npx github:DeepReturn/bexio-export --out my-bexio-data
    ```
 
+Type the command with `github:DeepReturn/`. This tool is not on npm, so the short name could be someone else's program.
+
 Both commands ask for the token. Nothing appears while you paste it. That is on purpose.
 A token gives full access to your company's data, so treat it like a password. The tool never saves it.
 bexio's tokens expire after 60 days, and you can delete yours as soon as the export is done.
@@ -65,6 +67,7 @@ my-bexio-data/
 Not included, because [bexio's API](https://docs.bexio.com) has no documented way to read them:
 
 - Credit notes as separate documents, and PDFs of deliveries and purchase orders
+- The lines and totals of purchase orders. Only the supplier, dates, texts and settings are included.
 - Imported bank transactions
 - Employees who have left, with their absences and payslips. bexio only lists active employees.
 
@@ -83,17 +86,20 @@ Save these by hand in bexio before you cancel. If you know a way to read them, p
 
 ## Options
 
-These examples use `bexio-export` as short for `npx github:DeepReturn/bexio-export`.
-
 ```bash
-bexio-export --only invoices,contacts      # only some areas
-bexio-export --skip payroll --no-pdf       # leave things out
-bexio-export --payslips-from 2024-01       # add payslips from this month on
-bexio-export verify my-bexio-data          # check that nothing is missing or changed
+# only some areas
+npx github:DeepReturn/bexio-export --only invoices,contacts
+# leave things out
+npx github:DeepReturn/bexio-export --skip payroll --no-pdf
+# add payslips from this month on
+npx github:DeepReturn/bexio-export --payslips-from 2024-01
+# check that nothing is missing or changed
+npx github:DeepReturn/bexio-export verify my-bexio-data
 ```
 
 `--help` lists all options. For a scheduled backup, set the `BEXIO_TOKEN` environment variable
-instead of typing the token. The exit code is 0 when the export is complete and 2 when something is missing.
+instead of typing the token. The exit code is 0 when the export is complete,
+2 when something is missing and 1 when it stopped early.
 
 CSV files use `;` because Swiss Excel expects it. Change it with `--delimiter ,`. Text that a spreadsheet
 would run as a formula gets a leading `'` in the CSV files. The JSON files always keep the original.
