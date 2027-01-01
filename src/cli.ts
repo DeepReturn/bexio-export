@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { BexioClient, FatalError, describe } from "./client.ts";
+import { BexioClient, FatalError, describe, plain } from "./client.ts";
 import { Exporter } from "./exporter.ts";
 import { GROUPS } from "./resources.ts";
 import { Store } from "./store.ts";
@@ -98,21 +98,21 @@ async function main(): Promise<number> {
     pdfs: !values["no-pdf"],
     refresh: values.refresh,
     delimiter: values.delimiter,
-    log: (message) => console.log(message),
+    log: (message) => console.log(plain(message)),
   }).run();
 
   const { problems, files } = store.manifest;
   console.log(`\nSaved ${Object.keys(files).length} files to ${folder}`);
   if (problems.length === 0) return 0;
   console.error(`\n${problems.length} problem(s), so this export is not complete:`);
-  for (const problem of problems.slice(0, 20)) console.error(`  ${problem}`);
+  for (const problem of problems.slice(0, 20)) console.error(`  ${plain(problem)}`);
   if (problems.length > 20) console.error(`  ... and ${problems.length - 20} more in manifest.json`);
   return 2;
 }
 
 async function runVerify(folder: string): Promise<number> {
   const { manifest, checked, broken } = await verify(folder);
-  for (const line of broken) console.error(`! ${line}`);
+  for (const line of broken) console.error(`! ${plain(line)}`);
   console.log(`${checked - broken.length} of ${checked} files are intact.`);
   if (!manifest.complete) console.error("The export itself did not finish without problems. See manifest.json.");
   return broken.length > 0 || !manifest.complete ? 2 : 0;
@@ -148,7 +148,7 @@ function print(text: string): number {
 main().then(
   (code) => (process.exitCode = code),
   (error: unknown) => {
-    console.error(describe(error));
+    console.error(plain(describe(error)));
     process.exitCode = 1;
   },
 );
