@@ -204,6 +204,13 @@ test("command line: exit codes, verify and private file rights", async (t) => {
     assert.equal((await stat(join(out, "json/contacts.json"))).mode & 0o777, 0o600);
   }
   assert.equal((await cli(["verify", out])).code, 0);
+
+  // A file name can come from whoever sent the file.
+  mock.data.lists["/3.0/files"]!.push({ id: 3, name: "a\u001b]0;title\u0007\u001b[2J\nb.pdf", size_in_bytes: 999, created_at: "2026-01-01" });
+  const hostile = await cli(["--out", out], env);
+  assert.equal(hostile.code, 2);
+  assert.match(hostile.output, /file 3 \(a\?]0;title\?\?\[2J\?b\.pdf\)/);
+  assert.equal((await cli(["verify", out])).code, 2);
   await writeFile(join(out, "json/invoices.json"), "[]");
   const broken = await cli(["verify", out]);
   assert.equal(broken.code, 2);
