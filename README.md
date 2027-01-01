@@ -1,5 +1,7 @@
 # bexio-export
 
+[Anleitung auf Deutsch](README.de.md)
+
 Save everything you have in bexio to your own computer: invoices, contacts, bookings, PDFs and
 uploaded files, in formats that any other program can read.
 
@@ -16,19 +18,29 @@ Development runs against a simulated bexio. If something doesn't work with yours
 
 ## Use it
 
-You need [Node.js](https://nodejs.org) 22.18 or newer. From a copy of this repository:
+1. Install [Node.js](https://nodejs.org) 22.18 or newer, and [Git](https://git-scm.com/downloads).
+2. Create a token at [developer.bexio.com/pat](https://developer.bexio.com/pat).
+3. Open a terminal and check what the token can read. This saves nothing:
 
-```bash
-npm install
-npm run build
-node dist/cli.js --out my-bexio-data
-```
+   ```bash
+   npx github:DeepReturn/bexio-export check
+   ```
 
-It asks for a token. Create one at [developer.bexio.com/pat](https://developer.bexio.com/pat).
+4. Start the export:
+
+   ```bash
+   npx github:DeepReturn/bexio-export --out my-bexio-data
+   ```
+
+Both commands ask for the token. Nothing appears while you paste it. That is on purpose.
 A token gives full access to your company's data, so treat it like a password. The tool never saves it.
 bexio's tokens expire after 60 days, and you can delete yours as soon as the export is done.
 
-To look around without a bexio account, run `npm run demo`. It exports an invented company to `demo-output`.
+With many documents the export can take a while, because bexio limits how fast anyone may ask. You can stop it
+with Ctrl+C at any time. The same command carries on and skips PDFs and files that are already saved.
+
+To look around without a bexio account, get a copy of this repository and run `npm install` and
+`npm run demo`. It exports an invented company to `demo-output`.
 
 ## What you get
 
@@ -50,16 +62,34 @@ my-bexio-data/
 | Work | Projects, milestones, packages, timesheets, tasks, notes |
 | Other | Items, stock locations, employees, absences, files and where each one is attached |
 
-Not included: PDFs of deliveries, credit notes as separate documents, and imported bank transactions.
-We found no way to list these in bexio's API. If you know one, please open an issue.
+Not included, because [bexio's API](https://docs.bexio.com) has no documented way to read them:
+
+- Credit notes as separate documents, and PDFs of deliveries and purchase orders
+- Imported bank transactions
+- Employees who have left, with their absences and payslips. bexio only lists active employees.
+
+Save these by hand in bexio before you cancel. If you know a way to read them, please open an issue.
+
+## If something goes wrong
+
+| Message | What to do |
+| --- | --- |
+| `bexio rejected the token` | It has expired or was not copied completely. Create a new one. |
+| `not available in this account` | You don't use this module, or your bexio user may not see it. In the second case, use a token of a user with full rights. |
+| `only sees their own entries` | Entries of other users are missing. Use a token of a user with full rights. |
+| `bexio can no longer be reached` | Check your internet connection and run the same command again. |
+| `is not empty and is not an earlier export` | Choose a new folder with `--out`. |
+| `... problem(s), so this export is not complete` | Run the same command again. If the same problems stay, please [open an issue](../../issues). |
 
 ## Options
 
+These examples use `bexio-export` as short for `npx github:DeepReturn/bexio-export`.
+
 ```bash
-node dist/cli.js --only invoices,contacts      # only some areas
-node dist/cli.js --skip payroll --no-pdf       # leave things out
-node dist/cli.js --payslips-from 2024-01       # add payslips from this month on
-node dist/cli.js verify my-bexio-data          # check that nothing is missing or changed
+bexio-export --only invoices,contacts      # only some areas
+bexio-export --skip payroll --no-pdf       # leave things out
+bexio-export --payslips-from 2024-01       # add payslips from this month on
+bexio-export verify my-bexio-data          # check that nothing is missing or changed
 ```
 
 `--help` lists all options. For a scheduled backup, set the `BEXIO_TOKEN` environment variable
@@ -73,6 +103,7 @@ would run as a formula gets a leading `'` in the CSV files. The JSON files alway
 - The export contains your customers' personal data and possibly salaries. On macOS and Linux only
   your user can read the folder. It is not encrypted.
 - You only get what your bexio user is allowed to see. Use an account with full rights for a full export.
+  If bexio says that your user only sees their own invoices, contacts and so on, the export is marked as incomplete.
 - Records deleted in bexio disappear from the tables on the next run. PDFs and files already saved stay.
 - Whether this export is enough for your legal duty to keep business records is for you or your accountant to decide.
 

@@ -1,6 +1,7 @@
 import { ApiError, type BexioClient, FatalError, type Json, type Row, describe } from "./client.ts";
 import { toCsv } from "./csv.ts";
 import { fetchAll, isRow } from "./paging.ts";
+import { onlyOwn } from "./permissions.ts";
 import { DOCUMENTS, type DocumentResource, LISTS } from "./resources.ts";
 import { type Store, safeName } from "./store.ts";
 
@@ -14,6 +15,8 @@ export interface ExportOptions {
   refresh?: boolean;
   delimiter: string;
   log: (message: string) => void;
+  /** Called while a long area is running. */
+  onProgress?: (what: string, done: number, total: number) => void;
 }
 
 const CONCURRENCY = 4;
@@ -29,10 +32,15 @@ export class Exporter {
     this.#options = options;
   }
 
+  /** Areas where the user only sees their own entries. */
+  #limited: Set<string> | undefined;
+
   async run(): Promise<void> {
     const { manifest } = this.#store;
     try {
       await this.#company();
+      this.#limited = await onlyOwn(this.#client);
+      if (!this.#limited) this.#options.log("- could not find out whether this user sees all entries or only their own");
       for (const list of LISTS) {
         await this.#resource(list.name, list.optional, async () => {
           const rows = await fetchAll(this.#client, list.path, list.paging, list.query);
@@ -79,17 +87,23 @@ export class Exporter {
 
   async #resource(name: string, optional: true | undefined, work: () => Promise<number>): Promise<void> {
     const { only, skip, log } = this.#options;
-    if ((only && !only.includes(name)) || skip?.includes(name)) return;
+    if ((only && !only.includes(name)) || skip?.includes(name)) {
+      this.#store.manifest.resources[name] = { status: "skipped", count: 0 };
+      return;
+    }
     const { resources, problems } = this.#store.manifest;
     const before = problems.length;
     try {
       const count = await work();
+      if (this.#limited?.has(name)) {
+        problems.push(`${name}: this bexio user only sees their own entries. Entries of other users are missing.`);
+      }
       const failed = problems.length - before;
       resources[name] = failed ? { status: "failed", count, note: `${failed} problem(s)` } : { status: "ok", count };
       log(`${failed ? "!" : "✓"} ${name}: ${count}${failed ? ` (${failed} problems)` : ""}`);
     } catch (error) {
       if (error instanceof FatalError) throw error;
-      if (optional && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+      if (optional && error instanceof ApiError && error.isNoAccess) {
         resources[name] = { status: "not available", count: 0, note: error.message };
         log(`- ${name}: not available in this account (HTTP ${error.status})`);
         return;
@@ -155,13 +169,14 @@ export class Exporter {
   async #documents(resource: DocumentResource): Promise<number> {
     const { name, path } = resource;
     const summaries = await fetchAll(this.#client, path, resource.paging);
-    const documents = await pool(summaries, async (summary) => {
+    const documents = await this.#pool(name, summaries, async (summary) => {
       const id = idOf(summary);
       try {
         const { body } = await this.#client.getJson(`${path}/${id}`);
         if (!isRow(body)) throw new Error(`${path}/${id} did not answer with a document`);
         return body;
       } catch (error) {
+        if (error instanceof FatalError) throw error;
         this.#problem(`${name} ${id}: saved without its lines`, error);
         return summary;
       }
@@ -178,7 +193,7 @@ export class Exporter {
     if (name === "orders") await this.#orderRepetitions(documents);
     if (name === "bills") await this.#outgoingPayments(documents);
     if (resource.pdf && this.#options.pdfs) {
-      await pool(documents, (document) =>
+      await this.#pool(`${name} PDFs`, documents, (document) =>
         this.#pdf(`documents/${name}/${fileStem(document)}.pdf`, `${path}/${idOf(document)}/pdf`, String(document.updated_at ?? "")),
       );
     }
@@ -202,7 +217,7 @@ export class Exporter {
   }
 
   async #outgoingPayments(bills: Row[]): Promise<void> {
-    const rows = await pool(bills, (bill) => {
+    const rows = await this.#pool("bill_payments", bills, (bill) => {
       const id = String(bill.id);
       return this.#attempt<Row[]>(`bills ${id}: payments`, [], () =>
         fetchAll(this.#client, "/4.0/purchase/outgoing-payments", "page", { bill_id: id }),
@@ -215,7 +230,7 @@ export class Exporter {
     const reminders = await this.#children("invoice_reminders", "invoice_id", invoices, (id) => `/2.0/kb_invoice/${id}/kb_reminder`, "none");
     if (!this.#options.pdfs) return;
     const stems = new Map(invoices.map((invoice) => [invoice.id ?? null, fileStem(invoice)]));
-    await pool(reminders, (reminder) => {
+    await this.#pool("reminder PDFs", reminders, (reminder) => {
       const id = idOf(reminder);
       const invoiceId = reminder.invoice_id ?? null;
       return this.#pdf(
@@ -246,7 +261,7 @@ export class Exporter {
     }
     years.add(new Date().getFullYear());
     const jobs = employees.flatMap((employee) => [...years].map((year) => ({ employee, year })));
-    const absences = await pool(jobs, ({ employee, year }) =>
+    const absences = await this.#pool("employee_absences", jobs, ({ employee, year }) =>
       this.#attempt<Row[]>(`employee ${idOf(employee)}: absences ${year}`, [], async () => {
         const rows = await fetchAll(this.#client, `/4.0/payroll/employees/${idOf(employee)}/absences`, "none", { businessYear: year });
         return rows.map((row) => ({ employee_id: employee.id ?? null, year, ...row }));
@@ -260,17 +275,17 @@ export class Exporter {
 
   async #payslips(employees: Row[], from: string): Promise<void> {
     const jobs = employees.flatMap((employee) => monthsSince(from).map((month) => ({ employee, ...month })));
-    await pool(jobs, async ({ employee, year, month }) => {
+    await this.#pool("payslips", jobs, async ({ employee, year, month }) => {
       const id = idOf(employee);
       const label = `${year}-${String(month).padStart(2, "0")}`;
       const who = safeName(`${employee.last_name ?? ""}_${employee.first_name ?? ""}_${employee.id}`);
-      await this.#pdf(`documents/payslips/${who}/${label}.pdf`, `/4.0/payroll/employees/${id}/paystub-pdf-download/${year}/${month}`, label, true);
+      await this.#pdf(`documents/payslips/${who}/${label}.pdf`, `/4.0/payroll/employees/${id}/paystub-pdf-download/${year}/${month}`, label, true, "application/pdf");
     });
   }
 
   async #files(): Promise<number> {
     const files = await fetchAll(this.#client, "/3.0/files", "offset", { archived_state: "all", order_by: "id" });
-    const saved = await pool(files, async (file): Promise<Row> => {
+    const saved = await this.#pool("files", files, async (file): Promise<Row> => {
       const id = idOf(file);
       const path = filePath(file);
       const version = `${file.uuid ?? ""}/${file.size_in_bytes ?? ""}`;
@@ -288,7 +303,7 @@ export class Exporter {
     await this.#table("files", saved);
 
     // Which invoice, bill or booking each file is attached to
-    const usages = await pool(files.filter((file) => file.is_referenced === true), (file) =>
+    const usages = await this.#pool("file_usage", files.filter((file) => file.is_referenced === true), (file) =>
       this.#attempt<Row[]>(`file ${idOf(file)}: usage`, [], async () => {
         const { body } = await this.#client.getJson(`/3.0/files/${idOf(file)}/usage`);
         const rows = Array.isArray(body) ? body.filter(isRow) : isRow(body) ? [body] : [];
@@ -307,7 +322,7 @@ export class Exporter {
     path: (id: string) => string,
     paging: "offset" | "none" = "offset",
   ): Promise<Row[]> {
-    const rows = await pool(parents, (parent) =>
+    const rows = await this.#pool(name, parents, (parent) =>
       this.#attempt<Row[]>(`${name} of ${idOf(parent)}`, [], async () => {
         const children = await fetchAll(this.#client, path(idOf(parent)), paging, {}, true);
         return children.map((child) => ({ [parentKey]: parent.id ?? null, ...child }));
@@ -318,17 +333,26 @@ export class Exporter {
     return flat;
   }
 
-  async #pdf(path: string, url: string, version: string, mayBeMissing = false): Promise<void> {
+  async #pdf(path: string, url: string, version: string, mayBeMissing = false, accept = "application/json"): Promise<void> {
     await this.#attempt(path, undefined, async () => {
       if (version && !this.#options.refresh && (await this.#store.keep(path, version))) return;
       let answer: Buffer;
       try {
-        answer = (await this.#client.getBytes(url, {}, "application/json")).bytes;
+        answer = (await this.#client.getBytes(url, {}, accept)).bytes;
       } catch (error) {
         if (mayBeMissing && error instanceof ApiError && error.status === 404) return;
         throw error;
       }
       await this.#store.write(path, decodePdf(answer), version);
+    });
+  }
+
+  #pool<T, R>(what: string, items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
+    let done = 0;
+    return pool(items, async (item) => {
+      const result = await work(item);
+      this.#options.onProgress?.(what, ++done, items.length);
+      return result;
     });
   }
 

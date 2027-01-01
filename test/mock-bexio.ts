@@ -6,6 +6,8 @@ type Row = Record<string, unknown>;
 export interface MockOptions {
   /** Return a status to answer with it instead of the data. */
   fail?: (path: string, attempt: number) => number | undefined;
+  /** Return true to cut the connection without an answer. */
+  down?: (path: string) => boolean;
   headers?: Record<string, string>;
   /** Largest page the server is willing to send. */
   maxPage?: number;
@@ -67,6 +69,7 @@ export function sampleData() {
       { id: "b-3", document_no: "LR-3", lastname_company: "Post", gross: 9 },
     ] as Row[],
     employees: [{ id: "e-1", first_name: "Mia", last_name: "Muster" }] as Row[],
+    permissions: { contact: { activation: "enabled", edit: "all", view: "all" } } as Record<string, Row>,
     fileBytes: { "1": pdf("receipt"), "2": Buffer.from("hello") } as Record<string, Buffer>,
   };
 }
@@ -84,6 +87,8 @@ export async function startMock(options: MockOptions = {}, data = sampleData()) 
     requests.push({ method: request.method ?? "", path, authorization: request.headers.authorization });
     const attempt = (attempts.get(path) ?? 0) + 1;
     attempts.set(path, attempt);
+
+    if (options.down?.(path)) return request.socket.destroy();
 
     const send = (status: number, body: unknown, headers: Record<string, string> = {}) => {
       response.writeHead(status, { ...options.headers, ...headers });
@@ -107,6 +112,9 @@ export async function startMock(options: MockOptions = {}, data = sampleData()) 
     if (path === "/2.0/contact" && url.searchParams.get("show_archived") === "true") {
       return send(200, slice([...data.lists[path]!, ...data.archivedContacts]));
     }
+    if (path === "/3.0/permissions") return send(200, { components: [], permissions: data.permissions });
+    // bexio documents this one as a plain PDF, unlike the PDFs of invoices and quotes.
+    if (/paystub-pdf-download/.test(path) && request.headers.accept !== "application/pdf") return send(406, { message: "not acceptable" });
     const list = data.lists[path];
     if (list) return send(200, slice(list));
     if (path === "/4.0/purchase/bills") return send(200, envelope(data.bills));

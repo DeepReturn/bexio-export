@@ -33,6 +33,17 @@ export async function fetchAll(
   }
 }
 
+/** Only the first entry, to find out whether a list can be read at all. */
+export async function fetchFirst(client: BexioClient, path: string, paging: Paging): Promise<Row[]> {
+  const query: Record<Paging, Query> = {
+    offset: { limit: 1 },
+    page: { limit: 1 },
+    payments: { "per-page": 1 },
+    none: {},
+  };
+  return toRows((await client.getJson(path, query[paging])).body, path);
+}
+
 async function fetchByOffset(client: BexioClient, path: string, query: Query, small: boolean): Promise<Row[]> {
   const rows: Row[] = [];
   let previous = "";

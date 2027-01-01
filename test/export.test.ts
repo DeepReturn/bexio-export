@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, truncate, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { check } from "../src/check.ts";
 import { BexioClient, FatalError } from "../src/client.ts";
 import { Exporter, type ExportOptions } from "../src/exporter.ts";
 import { Store } from "../src/store.ts";
@@ -165,6 +166,16 @@ test("an expired token stops the export at once", async (t) => {
   assert.equal(mock.requests.length, 1);
 });
 
+test("a token that expires halfway leaves the earlier tables as they were", async (t) => {
+  let expired = false;
+  const { mock, run, json } = await setup(t, { fail: (path) => (expired && /kb_invoice\/\d/.test(path) ? 401 : undefined) });
+  await run({ only: ["invoices"] });
+  expired = true;
+  await assert.rejects(run({ only: ["invoices"] }), /rejected the token/);
+  assert.ok((await json("invoices"))[0]!.positions, "the invoice lines of the first run are still there");
+  assert.ok(mock.requests.filter((r) => /kb_invoice\/\d/.test(r.path)).length <= 4, "no further documents are asked for");
+});
+
 test("refuses a folder with other content or another company", async (t) => {
   const { mock, parent, run } = await setup(t);
   await writeFile(join(parent, "photo.jpg"), "x");
@@ -172,6 +183,67 @@ test("refuses a folder with other content or another company", async (t) => {
   await run({ only: ["users"] });
   mock.data.lists["/2.0/company_profile"]![0]!.name = "Andere AG";
   await assert.rejects(run(), /Muster GmbH.*Andere AG/);
+});
+
+test("a lost connection stops the export instead of failing every document", async (t) => {
+  let down = false;
+  const { mock, run } = await setup(t, { down: () => down, fail: (path) => ((down ||= path === "/2.0/kb_invoice/1"), undefined) });
+  await assert.rejects(run({ only: ["invoices"] }), /internet connection/);
+  // The first document still arrives, and the four running after it fail. The other two are never asked for.
+  assert.ok(new Set(mock.requests.map((r) => r.path).filter((p) => /kb_invoice\/\d/.test(p))).size <= 5);
+});
+
+test("one unreachable document does not stop the export", async (t) => {
+  const { run } = await setup(t, { down: (path) => path === "/2.0/kb_invoice/2/pdf" });
+  const manifest = await run({ only: ["invoices"] });
+  assert.equal(manifest.problems.length, 1);
+  assert.match(manifest.problems[0]!, /RE-00002_2\.pdf.*could not be reached/);
+});
+
+test("areas left out by --only are recorded as skipped", async (t) => {
+  const { run } = await setup(t);
+  const manifest = await run({ only: ["users"] });
+  assert.equal(manifest.resources.users!.status, "ok");
+  assert.equal(manifest.resources.invoices!.status, "skipped");
+});
+
+test("a user who only sees their own entries does not get a complete export", async (t) => {
+  const data = sampleData();
+  data.permissions = {
+    kb_invoice: { activation: "enabled", edit: "own", view: "own" },
+    contact: { activation: "enabled", edit: "own", show: "own" },
+    project: { activation: "disabled", edit: "own", view: "own" },
+  };
+  const { mock, run, json } = await setup(t, {}, data);
+  const manifest = await run();
+  assert.equal(manifest.complete, false);
+  assert.deepEqual(manifest.problems.map((p) => p.split(":")[0]), ["contacts", "invoices"]);
+  assert.equal((await json("invoices")).length, 7, "what can be seen is still saved");
+
+  const client = new BexioClient({ token: "secret-token", baseUrl: mock.url, waitScale: 0.001 });
+  const limited: string[] = [];
+  const { blocked } = await check(client, (name, access) => { if (access === "only own entries") limited.push(name); });
+  assert.deepEqual([limited.sort(), blocked], [["contacts", "invoices"], 2]);
+});
+
+test("progress counts up to the total", async (t) => {
+  const { run } = await setup(t);
+  const seen: string[] = [];
+  await run({ only: ["invoices"], onProgress: (what, done, total) => seen.push(`${what} ${done}/${total}`) });
+  assert.ok(seen.includes("invoices 7/7"));
+  assert.ok(seen.includes("invoices PDFs 7/7"));
+});
+
+test("check tells missing modules from missing core rights and reads one entry per area", async (t) => {
+  const { mock } = await setup(t, { fail: (path) => (/payroll|kb_invoice/.test(path) ? 403 : undefined) });
+  const client = new BexioClient({ token: "secret-token", baseUrl: mock.url, waitScale: 0.001 });
+  const seen: Record<string, string> = {};
+  const result = await check(client, (name, access) => (seen[name] = access));
+  assert.deepEqual(result, { company: "Muster GmbH", blocked: 1 });
+  assert.equal(seen.payroll, "not available");
+  assert.equal(seen.invoices, "failed");
+  assert.equal(seen.contacts, "ok");
+  assert.equal(new Set(mock.requests.map((r) => r.path)).size, mock.requests.length);
 });
 
 test("the token is never sent over plain http to another host", () => {
@@ -199,6 +271,10 @@ test("command line: exit codes, verify and private file rights", async (t) => {
   const first = await cli(["--out", out], env);
   assert.equal(first.code, 0, first.output);
   assert.match(first.output, /✓ invoices: 7/);
+  assert.match(first.output, /Payslips were not downloaded/);
+  const checked = await cli(["check"], env);
+  assert.equal(checked.code, 0, checked.output);
+  assert.match(checked.output, /belongs to "Muster GmbH"\. Nothing was saved/);
   if (process.platform !== "win32") {
     assert.equal((await stat(out)).mode & 0o777, 0o700);
     assert.equal((await stat(join(out, "json/contacts.json"))).mode & 0o777, 0o600);
@@ -211,6 +287,9 @@ test("command line: exit codes, verify and private file rights", async (t) => {
   assert.equal(hostile.code, 2);
   assert.match(hostile.output, /file 3 \(a\?]0;title\?\?\[2J\?b\.pdf\)/);
   assert.equal((await cli(["verify", out])).code, 2);
+  mock.data.lists["/2.0/company_profile"]![0]!.name = "Muster\u001b[2J GmbH";
+  assert.match((await cli(["check"], env)).output, /belongs to "Muster\?\[2J GmbH"/);
+  mock.data.lists["/2.0/company_profile"]![0]!.name = "Muster GmbH";
   await writeFile(join(out, "json/invoices.json"), "[]");
   const broken = await cli(["verify", out]);
   assert.equal(broken.code, 2);

@@ -11,6 +11,11 @@ export class ApiError extends Error {
     super(`${path} answered HTTP ${status}${detail ? `: ${detail}` : ""}`);
     this.status = status;
   }
+
+  /** The module is not booked, or the user behind the token may not see it. */
+  get isNoAccess(): boolean {
+    return this.status === 403 || this.status === 404;
+  }
 }
 
 /** Nothing further can succeed (bad token, blocked, cancelled): stop the whole export. */
@@ -85,6 +90,10 @@ export class BexioClient {
       } catch (error) {
         this.#throwIfCancelled();
         if (++failures > MAX_TRANSIENT_RETRIES) {
+          // Without this, a lost connection would fail every remaining document one by one.
+          if (!(await this.#online())) {
+            throw new FatalError("bexio can no longer be reached. Check your internet connection, then run the same command again to continue.");
+          }
           throw new Error(`${path} could not be reached: ${describe(error)}`);
         }
         await this.#sleep(2 ** failures);
@@ -117,6 +126,17 @@ export class BexioClient {
       }
       if (status < 200 || status > 299) throw new ApiError(status, path, errorDetail(bytes));
       return { bytes, headers };
+    }
+  }
+
+  /** Any answer at all counts, whatever its status. Sent without the token. */
+  async #online(): Promise<boolean> {
+    try {
+      const response = await fetch(this.#baseUrl, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      await response.body?.cancel();
+      return true;
+    } catch {
+      return false;
     }
   }
 
