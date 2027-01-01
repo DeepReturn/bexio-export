@@ -140,10 +140,13 @@ async function writeAtomic(path: string, bytes: Buffer): Promise<void> {
 /** Makes a name from bexio safe as one file name on macOS, Windows and Linux. */
 export function safeName(name: string): string {
   let safe = name.normalize("NFC").replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, "_");
-  if (safe.length > 120) {
+  // File systems limit a name to 255 bytes, not characters; ".partial" needs room too.
+  if (safe.length > 120 || Buffer.byteLength(safe) > 240) {
     const dot = safe.lastIndexOf(".");
     const extension = dot > 0 && safe.length - dot <= 10 ? safe.slice(dot) : "";
-    safe = safe.slice(0, 120 - extension.length).replace(/[\ud800-\udbff]$/, "") + extension;
+    let stem = safe.slice(0, Math.min(safe.length, 120) - extension.length).replace(/[\ud800-\udbff]$/, "");
+    while (Buffer.byteLength(stem + extension) > 240) stem = Array.from(stem).slice(0, -1).join("");
+    safe = stem + extension;
   }
   safe = safe.replace(/^\.+/, "_").replace(/[. ]+$/, "");
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(safe)) safe = `_${safe}`;
