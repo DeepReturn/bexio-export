@@ -1,6 +1,7 @@
 import { ApiError, type BexioClient, FatalError, type Json, type Row, describe } from "./client.ts";
 import { toCsv } from "./csv.ts";
 import { fetchAll, isRow } from "./paging.ts";
+import { onlyOwn } from "./permissions.ts";
 import { DOCUMENTS, type DocumentResource, LISTS } from "./resources.ts";
 import { type Store, safeName } from "./store.ts";
 
@@ -31,10 +32,15 @@ export class Exporter {
     this.#options = options;
   }
 
+  /** Areas where the user only sees their own entries. */
+  #limited: Set<string> | undefined;
+
   async run(): Promise<void> {
     const { manifest } = this.#store;
     try {
       await this.#company();
+      this.#limited = await onlyOwn(this.#client);
+      if (!this.#limited) this.#options.log("- could not find out whether this user sees all entries or only their own");
       for (const list of LISTS) {
         await this.#resource(list.name, list.optional, async () => {
           const rows = await fetchAll(this.#client, list.path, list.paging, list.query);
@@ -89,6 +95,9 @@ export class Exporter {
     const before = problems.length;
     try {
       const count = await work();
+      if (this.#limited?.has(name)) {
+        problems.push(`${name}: this bexio user only sees their own entries. Entries of other users are missing.`);
+      }
       const failed = problems.length - before;
       resources[name] = failed ? { status: "failed", count, note: `${failed} problem(s)` } : { status: "ok", count };
       log(`${failed ? "!" : "✓"} ${name}: ${count}${failed ? ` (${failed} problems)` : ""}`);
@@ -270,7 +279,7 @@ export class Exporter {
       const id = idOf(employee);
       const label = `${year}-${String(month).padStart(2, "0")}`;
       const who = safeName(`${employee.last_name ?? ""}_${employee.first_name ?? ""}_${employee.id}`);
-      await this.#pdf(`documents/payslips/${who}/${label}.pdf`, `/4.0/payroll/employees/${id}/paystub-pdf-download/${year}/${month}`, label, true);
+      await this.#pdf(`documents/payslips/${who}/${label}.pdf`, `/4.0/payroll/employees/${id}/paystub-pdf-download/${year}/${month}`, label, true, "application/pdf");
     });
   }
 
@@ -324,12 +333,12 @@ export class Exporter {
     return flat;
   }
 
-  async #pdf(path: string, url: string, version: string, mayBeMissing = false): Promise<void> {
+  async #pdf(path: string, url: string, version: string, mayBeMissing = false, accept = "application/json"): Promise<void> {
     await this.#attempt(path, undefined, async () => {
       if (version && !this.#options.refresh && (await this.#store.keep(path, version))) return;
       let answer: Buffer;
       try {
-        answer = (await this.#client.getBytes(url, {}, "application/json")).bytes;
+        answer = (await this.#client.getBytes(url, {}, accept)).bytes;
       } catch (error) {
         if (mayBeMissing && error instanceof ApiError && error.status === 404) return;
         throw error;

@@ -125,13 +125,13 @@ async function main(): Promise<number> {
 }
 
 async function runCheck(client: BexioClient): Promise<number> {
-  const signs = { ok: "✓", "not available": "-", failed: "!" };
+  const signs = { ok: "✓", "only own entries": "!", "not available": "-", failed: "!" };
   const { company, blocked } = await check(client, (name, access, detail) =>
-    console.log(`${signs[access]} ${name}${access === "ok" ? "" : `: ${access} (${detail})`}`),
+    console.log(`${signs[access]} ${name}${access === "ok" ? "" : `: ${access}${detail ? ` (${detail})` : ""}`}`),
   );
   console.log(`\nThe token works${company ? ` and belongs to "${company}"` : ""}. Nothing was saved.`);
   if (blocked === 0) return 0;
-  console.error(`${blocked} area(s) marked with ! cannot be read, so an export would not be complete.`);
+  console.error(`${blocked} area(s) marked with ! cannot be read or only in part, so an export would not be complete.`);
   return 2;
 }
 

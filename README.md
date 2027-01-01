@@ -62,8 +62,13 @@ my-bexio-data/
 | Work | Projects, milestones, packages, timesheets, tasks, notes |
 | Other | Items, stock locations, employees, absences, files and where each one is attached |
 
-Not included: PDFs of deliveries, credit notes as separate documents, and imported bank transactions.
-We found no way to list these in bexio's API. If you know one, please open an issue.
+Not included, because [bexio's API](https://docs.bexio.com) has no documented way to read them:
+
+- Credit notes as separate documents, and PDFs of deliveries and purchase orders
+- Imported bank transactions
+- Employees who have left, with their absences and payslips. bexio only lists active employees.
+
+Save these by hand in bexio before you cancel. If you know a way to read them, please open an issue.
 
 ## If something goes wrong
 
@@ -71,6 +76,7 @@ We found no way to list these in bexio's API. If you know one, please open an is
 | --- | --- |
 | `bexio rejected the token` | It has expired or was not copied completely. Create a new one. |
 | `not available in this account` | You don't use this module, or your bexio user may not see it. In the second case, use a token of a user with full rights. |
+| `only sees their own entries` | Entries of other users are missing. Use a token of a user with full rights. |
 | `bexio can no longer be reached` | Check your internet connection and run the same command again. |
 | `is not empty and is not an earlier export` | Choose a new folder with `--out`. |
 | `... problem(s), so this export is not complete` | Run the same command again. If the same problems stay, please [open an issue](../../issues). |
@@ -97,6 +103,7 @@ would run as a formula gets a leading `'` in the CSV files. The JSON files alway
 - The export contains your customers' personal data and possibly salaries. On macOS and Linux only
   your user can read the folder. It is not encrypted.
 - You only get what your bexio user is allowed to see. Use an account with full rights for a full export.
+  If bexio says that your user only sees their own invoices, contacts and so on, the export is marked as incomplete.
 - Records deleted in bexio disappear from the tables on the next run. PDFs and files already saved stay.
 - Whether this export is enough for your legal duty to keep business records is for you or your accountant to decide.
 

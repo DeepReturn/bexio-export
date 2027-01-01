@@ -46,6 +46,10 @@ Lohnabrechnungen werden nur mit `--payslips-from 2024-01` gespeichert, ab dem Mo
 | `files/` | Deine hochgeladenen Belege und Dateien, nach Jahr |
 | `manifest.json` | Was gespeichert wurde, was fehlt, und eine Prüfsumme für jede Datei |
 
+Nicht dabei, weil die [Schnittstelle von bexio](https://docs.bexio.com) dafür nichts anbietet: Gutschriften als eigene
+Dokumente, PDFs von Lieferscheinen und Bestellungen, importierte Banktransaktionen sowie ausgetretene Mitarbeitende mit
+ihren Lohnabrechnungen. Speichere diese vor einer Kündigung von Hand in bexio.
+
 Ob nichts fehlt und nichts verändert wurde, prüfst du so:
 
 ```bash
@@ -58,6 +62,7 @@ npx github:DeepReturn/bexio-export verify meine-bexio-daten
 | --- | --- |
 | `bexio rejected the token` | Das Token ist abgelaufen oder nicht vollständig kopiert. Erstelle ein neues. |
 | `not available in this account` | Du hast dieses Modul nicht, oder dein Benutzer darf es nicht sehen. Nimm im zweiten Fall ein Token eines Benutzers mit allen Rechten. |
+| `only sees their own entries` | Einträge anderer Benutzer fehlen. Nimm ein Token eines Benutzers mit allen Rechten. |
 | `bexio can no longer be reached` | Prüfe die Internetverbindung und starte denselben Befehl noch einmal. |
 | `is not empty and is not an earlier export` | Wähle mit `--out` einen neuen Ordner. |
 | `... problem(s), so this export is not complete` | Starte denselben Befehl noch einmal. Bleiben die Probleme, [melde sie bitte](../../issues), ohne echte Kundendaten. |

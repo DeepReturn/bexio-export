@@ -1,8 +1,9 @@
 import { ApiError, type BexioClient, FatalError, describe } from "./client.ts";
 import { fetchFirst } from "./paging.ts";
+import { onlyOwn } from "./permissions.ts";
 import { AREAS } from "./resources.ts";
 
-export type Access = "ok" | "not available" | "failed";
+export type Access = "ok" | "only own entries" | "not available" | "failed";
 
 /** Asks every area for a single entry, to show what the token can read before a long export. */
 export async function check(
@@ -18,10 +19,14 @@ export async function check(
     if (error instanceof FatalError) throw error;
   }
   let blocked = 0;
+  const limited = await onlyOwn(client);
   for (const area of AREAS) {
     try {
       await fetchFirst(client, area.path, area.paging);
-      report(area.name, "ok");
+      if (limited?.has(area.name)) {
+        blocked++;
+        report(area.name, "only own entries");
+      } else report(area.name, "ok");
     } catch (error) {
       if (error instanceof FatalError) throw error;
       if (area.optional && error instanceof ApiError && error.isNoAccess) {

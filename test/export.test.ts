@@ -173,7 +173,7 @@ test("a token that expires halfway leaves the earlier tables as they were", asyn
   expired = true;
   await assert.rejects(run({ only: ["invoices"] }), /rejected the token/);
   assert.ok((await json("invoices"))[0]!.positions, "the invoice lines of the first run are still there");
-  assert.ok(mock.requests.length <= 7, "no further documents are asked for");
+  assert.ok(mock.requests.filter((r) => /kb_invoice\/\d/.test(r.path)).length <= 4, "no further documents are asked for");
 });
 
 test("refuses a folder with other content or another company", async (t) => {
@@ -205,6 +205,25 @@ test("areas left out by --only are recorded as skipped", async (t) => {
   const manifest = await run({ only: ["users"] });
   assert.equal(manifest.resources.users!.status, "ok");
   assert.equal(manifest.resources.invoices!.status, "skipped");
+});
+
+test("a user who only sees their own entries does not get a complete export", async (t) => {
+  const data = sampleData();
+  data.permissions = {
+    kb_invoice: { activation: "enabled", edit: "own", view: "own" },
+    contact: { activation: "enabled", edit: "own", show: "own" },
+    project: { activation: "disabled", edit: "own", view: "own" },
+  };
+  const { mock, run, json } = await setup(t, {}, data);
+  const manifest = await run();
+  assert.equal(manifest.complete, false);
+  assert.deepEqual(manifest.problems.map((p) => p.split(":")[0]), ["contacts", "invoices"]);
+  assert.equal((await json("invoices")).length, 7, "what can be seen is still saved");
+
+  const client = new BexioClient({ token: "secret-token", baseUrl: mock.url, waitScale: 0.001 });
+  const limited: string[] = [];
+  const { blocked } = await check(client, (name, access) => { if (access === "only own entries") limited.push(name); });
+  assert.deepEqual([limited.sort(), blocked], [["contacts", "invoices"], 2]);
 });
 
 test("progress counts up to the total", async (t) => {
