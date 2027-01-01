@@ -42,12 +42,13 @@ export class BexioClient {
   requests = 0;
   readonly #options: ClientOptions;
   readonly #baseUrl: string;
+  readonly #token: string;
   #pauseUntil = 0;
   #consecutiveRateLimits = 0;
   #lastRateLimitAt = 0;
 
   constructor(options: ClientOptions) {
-    if (!options.token.trim()) throw new FatalError("The bexio token is empty.");
+    this.#token = cleanToken(options.token);
     this.#options = options;
     this.#baseUrl = checkBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
   }
@@ -81,7 +82,7 @@ export class BexioClient {
         const signals = [AbortSignal.timeout(TIMEOUT_MS)];
         if (this.#options.signal) signals.push(this.#options.signal);
         const response = await fetch(url, {
-          headers: { Accept: accept, Authorization: `Bearer ${this.#options.token.trim()}` },
+          headers: { Accept: accept, Authorization: `Bearer ${this.#token}` },
           signal: AbortSignal.any(signals),
         });
         status = response.status;
@@ -177,6 +178,24 @@ export class BexioClient {
   #throwIfCancelled(): void {
     if (this.#options.signal?.aborted) throw new FatalError("Cancelled.");
   }
+}
+
+/**
+ * The token is pasted at a hidden prompt, so a slip cannot be seen. Harmless extras are dropped.
+ * Anything else that cannot be sent in a header is refused here, because fetch would fail on it
+ * in a way that looks like a lost connection. The messages never contain any part of the token.
+ */
+function cleanToken(raw: string): string {
+  let token = raw.trim().replace(/^(["'])([\s\S]*)\1$/, "$2").trim();
+  token = token.replace(/^bearer(\s+|$)/i, "").replace(/^(["'])([\s\S]*)\1$/, "$2").trim();
+  if (!token) throw new FatalError("The bexio token is empty.");
+  if (/\s/.test(token)) {
+    throw new FatalError("The bexio token contains a space or a line break. Copy it again in one piece, without anything around it.");
+  }
+  if (/[^\x21-\x7e]/.test(token)) {
+    throw new FatalError("The bexio token contains a character that cannot be part of a token. Copy it again, without anything around it.");
+  }
+  return token;
 }
 
 function checkBaseUrl(value: string): string {
