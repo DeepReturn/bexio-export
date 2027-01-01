@@ -1,7 +1,7 @@
 import { ApiError, type BexioClient, FatalError, type Json, type Row, describe } from "./client.ts";
 import { toCsv } from "./csv.ts";
 import { fetchAll, isRow } from "./paging.ts";
-import { onlyOwn } from "./permissions.ts";
+import { RIGHTS_UNKNOWN, onlyOwn } from "./permissions.ts";
 import { DOCUMENTS, type DocumentResource, LISTS } from "./resources.ts";
 import { type Store, safeName } from "./store.ts";
 
@@ -40,7 +40,7 @@ export class Exporter {
     try {
       await this.#company();
       this.#limited = await onlyOwn(this.#client);
-      if (!this.#limited) this.#options.log("- could not find out whether this user sees all entries or only their own");
+      if (!this.#limited) manifest.warnings.push(RIGHTS_UNKNOWN);
       for (const list of LISTS) {
         await this.#resource(list.name, list.optional, async () => {
           const rows = await fetchAll(this.#client, list.path, list.paging, list.query);

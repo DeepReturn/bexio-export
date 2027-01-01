@@ -31,6 +31,8 @@ export interface Manifest {
   complete: boolean;
   resources: Record<string, ResourceResult>;
   problems: string[];
+  /** What could not be checked. Does not make the export incomplete. */
+  warnings: string[];
   files: Record<string, FileEntry>;
 }
 
@@ -54,6 +56,7 @@ export class Store {
       complete: false,
       resources: {},
       problems: [],
+      warnings: [],
       files: {},
     };
   }
@@ -64,6 +67,9 @@ export class Store {
     if (!previous && (await readdir(root)).length > 0) {
       throw new FatalError(`${root} is not empty and is not an earlier export. Choose another folder.`);
     }
+    // A link in a folder that came from somebody else could send private data to another place.
+    const link = (await readdir(root, { recursive: true, withFileTypes: true })).find((entry) => entry.isSymbolicLink());
+    if (link) throw new FatalError(`${join(link.parentPath, link.name)} is a link. An export folder must not contain links. Choose another folder.`);
     // Accounting data is private: owner only, and never committed by accident.
     await chmod(root, 0o700);
     const store = new Store(root, version, previous);

@@ -8,6 +8,7 @@ import { check } from "./check.ts";
 import { BexioClient, FatalError, describe, plain } from "./client.ts";
 import { Exporter } from "./exporter.ts";
 import { Progress } from "./progress.ts";
+import { RIGHTS_UNKNOWN } from "./permissions.ts";
 import { GROUPS } from "./resources.ts";
 import { type Manifest, Store } from "./store.ts";
 import { verify } from "./verify.ts";
@@ -15,9 +16,12 @@ import { verify } from "./verify.ts";
 const HELP = `bexio-export: save all your bexio data to your own computer. Read-only, unofficial.
 
 Usage
-  bexio-export [options]          export into a folder, or update an earlier export
-  bexio-export check              show what your token can read, without saving anything
-  bexio-export verify [folder]    check that no exported file is missing or changed
+  npx github:DeepReturn/bexio-export [command] [options]
+
+Commands
+  (none)             export into a folder, or update an earlier export
+  check              show what your token can read, without saving anything
+  verify [folder]    check that no exported file is missing or changed
 
 Options
   -o, --out <folder>        where to save (default: bexio-data)
@@ -126,9 +130,10 @@ async function main(): Promise<number> {
     onProgress: (what, done, total) => progress.update(what, done, total),
   }).run();
 
-  const { problems, files } = store.manifest;
+  const { problems, warnings, files } = store.manifest;
   console.log(`\nSaved ${Object.keys(files).length} files to ${folder}`);
   for (const note of notes(store.manifest, payslipsFrom !== undefined)) console.log(note);
+  for (const warning of warnings) console.error(`Warning: ${warning}`);
   if (problems.length === 0) return 0;
   console.error(`\n${problems.length} problem(s), so this export is not complete:`);
   for (const problem of problems.slice(0, 20)) console.error(`  ${plain(problem)}`);
@@ -138,10 +143,11 @@ async function main(): Promise<number> {
 
 async function runCheck(client: BexioClient): Promise<number> {
   const signs = { ok: "✓", "only own entries": "!", "not available": "-", failed: "!" };
-  const { company, blocked } = await check(client, (name, access, detail) =>
+  const { company, blocked, rightsKnown } = await check(client, (name, access, detail) =>
     console.log(`${signs[access]} ${name}${access === "ok" ? "" : `: ${access}${detail ? ` (${plain(detail)})` : ""}`}`),
   );
   console.log(`\nThe token works${company ? ` and belongs to "${plain(company)}"` : ""}. Nothing was saved.`);
+  if (!rightsKnown) console.error(`Warning: ${RIGHTS_UNKNOWN}`);
   if (blocked === 0) return 0;
   console.error(`${blocked} area(s) marked with ! cannot be read or only in part, so an export would not be complete.`);
   return 2;

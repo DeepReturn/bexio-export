@@ -28,6 +28,9 @@ Entwickelt wird es mit einem simulierten bexio. Prüfe deinen Export, bevor du e
    npx github:DeepReturn/bexio-export --out meine-bexio-daten
    ```
 
+Tippe den Befehl immer mit `github:DeepReturn/`. Das Programm ist nicht auf npm, hinter dem kurzen Namen könnte also ein
+fremdes Programm stecken.
+
 Beide Befehle fragen nach dem Token. Beim Einfügen siehst du nichts, das ist Absicht. Das Token gibt Zugriff auf
 alle Daten deiner Firma, behandle es also wie ein Passwort. Das Programm speichert es nie. Lösche es nach dem Export.
 

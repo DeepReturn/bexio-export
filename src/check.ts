@@ -9,7 +9,7 @@ export type Access = "ok" | "only own entries" | "not available" | "failed";
 export async function check(
   client: BexioClient,
   report: (name: string, access: Access, detail?: string) => void,
-): Promise<{ company: string | null; blocked: number }> {
+): Promise<{ company: string | null; blocked: number; rightsKnown: boolean }> {
   // A wrong token fails here. Anything else is left for the export itself to report.
   let company: string | null = null;
   try {
@@ -37,5 +37,5 @@ export async function check(
       }
     }
   }
-  return { company, blocked };
+  return { company, blocked, rightsKnown: limited !== undefined };
 }

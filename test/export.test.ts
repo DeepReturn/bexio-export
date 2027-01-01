@@ -239,7 +239,7 @@ test("check tells missing modules from missing core rights and reads one entry p
   const client = new BexioClient({ token: "secret-token", baseUrl: mock.url, waitScale: 0.001 });
   const seen: Record<string, string> = {};
   const result = await check(client, (name, access) => (seen[name] = access));
-  assert.deepEqual(result, { company: "Muster GmbH", blocked: 1 });
+  assert.deepEqual(result, { company: "Muster GmbH", blocked: 1, rightsKnown: true });
   assert.equal(seen.payroll, "not available");
   assert.equal(seen.invoices, "failed");
   assert.equal(seen.contacts, "ok");
