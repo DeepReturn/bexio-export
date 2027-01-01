@@ -22,3 +22,15 @@ test("a long name in CJK or emoji still fits the 255 bytes a file system allows"
   assert.equal(safeName(`${"a".repeat(200)}.pdf`), `${"a".repeat(116)}.pdf`);
   assert.equal(safeName("Rechnung 1.pdf"), "Rechnung 1.pdf");
 });
+
+test("cut names stay apart by their id", () => {
+  for (const long of ["A".repeat(130), "請求書".repeat(40)]) {
+    const names = [1, 2].map((id) => safeName(long, `_${id}_reminder_3`));
+    assert.notEqual(names[0], names[1]);
+    for (const name of names) {
+      assert.ok(name.endsWith("_reminder_3"));
+      assert.ok(Buffer.byteLength(`${name}.pdf.partial`) <= 255);
+    }
+  }
+  assert.equal(safeName("RE-00001", "_1"), "RE-00001_1");
+});

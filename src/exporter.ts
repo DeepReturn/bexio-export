@@ -128,6 +128,8 @@ export class Exporter {
   async #needed(name: string, what: string): Promise<Row[] | undefined> {
     const known = this.#tables.get(name) ?? this.#borrowed.get(name);
     if (known) return known;
+    // It was asked for and failed, so it is already listed as a problem.
+    if (this.#store.manifest.resources[name]?.status !== "skipped") return undefined;
     const list = LISTS.find((entry) => entry.name === name);
     if (!list) return undefined;
     try {
@@ -251,12 +253,12 @@ export class Exporter {
   async #reminders(invoices: Row[]): Promise<void> {
     const reminders = await this.#children("invoice_reminders", "invoice_id", invoices, (id) => `/2.0/kb_invoice/${id}/kb_reminder`, "none");
     if (!this.#options.pdfs) return;
-    const stems = new Map(invoices.map((invoice) => [invoice.id ?? null, fileStem(invoice)]));
+    const byId = new Map(invoices.map((invoice) => [invoice.id ?? null, invoice]));
     await this.#pool("reminder PDFs", reminders, (reminder) => {
       const id = idOf(reminder);
       const invoiceId = reminder.invoice_id ?? null;
       return this.#pdf(
-        `documents/reminders/${stems.get(invoiceId)}_reminder_${safeName(id)}.pdf`,
+        `documents/reminders/${fileStem(byId.get(invoiceId)!, `_reminder_${id}`)}.pdf`,
         `/2.0/kb_invoice/${encodeURIComponent(String(invoiceId))}/kb_reminder/${id}/pdf`,
         // Reminders have no updated_at, so any change in their data counts as a new version.
         JSON.stringify(reminder),
@@ -301,7 +303,7 @@ export class Exporter {
     await this.#pool("payslips", jobs, async ({ employee, year, month }) => {
       const id = idOf(employee);
       const label = `${year}-${String(month).padStart(2, "0")}`;
-      const who = safeName(`${employee.last_name ?? ""}_${employee.first_name ?? ""}_${employee.id}`);
+      const who = safeName(`${employee.last_name ?? ""}_${employee.first_name ?? ""}`, `_${employee.id}`);
       await this.#pdf(`documents/payslips/${who}/${label}.pdf`, `/4.0/payroll/employees/${id}/paystub-pdf-download/${year}/${month}`, label, true, "application/pdf");
     });
   }
@@ -415,8 +417,8 @@ function idOf(row: Row): string {
   return encodeURIComponent(String(row.id));
 }
 
-function fileStem(document: Row): string {
-  return safeName(`${document.document_nr || "draft"}_${document.id}`);
+function fileStem(document: Row, suffix = ""): string {
+  return safeName(String(document.document_nr || "draft"), `_${document.id}${suffix}`);
 }
 
 function filePath(file: Row): string {

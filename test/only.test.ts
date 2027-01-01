@@ -70,3 +70,18 @@ test("--only journal reports a problem when the accounts cannot be loaded", asyn
   assert.ok(manifest.problems.some((problem) => problem.includes("accounts")));
   assert.equal(await exists("csv/journal_readable.csv"), false);
 });
+
+test("a needed list that already failed is not asked for again", async (t) => {
+  const { mock, run } = await setup(t, { fail: (path) => (path === "/3.0/accounting/calendar_years" ? 404 : undefined) });
+  const manifest = await run();
+  assert.equal(mock.requests.filter((request) => request.path === "/3.0/accounting/calendar_years").length, 1);
+  assert.equal(manifest.problems.length, 1);
+});
+
+test("two invoices with the same long number both keep their PDF", async (t) => {
+  const data = sampleData();
+  for (const invoice of data.lists["/2.0/kb_invoice"]!) invoice.document_nr = "A".repeat(130);
+  const { run } = await setup(t, {}, data);
+  const manifest = await run({ only: ["invoices"] });
+  assert.equal(Object.keys(manifest.files).filter((path) => path.startsWith("documents/invoices/")).length, 7);
+});

@@ -137,15 +137,21 @@ async function writeAtomic(path: string, bytes: Buffer): Promise<void> {
   }
 }
 
-/** Makes a name from bexio safe as one file name on macOS, Windows and Linux. */
-export function safeName(name: string): string {
-  let safe = name.normalize("NFC").replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, "_");
-  // File systems limit a name to 255 bytes, not characters; ".partial" needs room too.
-  if (safe.length > 120 || Buffer.byteLength(safe) > 240) {
+/** File systems limit a name to 255 bytes, not characters. Leaves room for ".pdf" and ".partial". */
+const MAX_NAME_BYTES = 243;
+
+/**
+ * Makes a name from bexio safe as one file name on macOS, Windows and Linux.
+ * The ending, such as an id that keeps names apart, survives when a long name is cut.
+ */
+export function safeName(name: string, ending = ""): string {
+  const clean = (text: string) => text.normalize("NFC").replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, "_");
+  let safe = clean(name + ending);
+  if (safe.length > 120 || Buffer.byteLength(safe) > MAX_NAME_BYTES) {
     const dot = safe.lastIndexOf(".");
-    const extension = dot > 0 && safe.length - dot <= 10 ? safe.slice(dot) : "";
+    const extension = clean(ending) || (dot > 0 && safe.length - dot <= 10 ? safe.slice(dot) : "");
     let stem = safe.slice(0, Math.min(safe.length, 120) - extension.length).replace(/[\ud800-\udbff]$/, "");
-    while (Buffer.byteLength(stem + extension) > 240) stem = Array.from(stem).slice(0, -1).join("");
+    while (Buffer.byteLength(stem + extension) > MAX_NAME_BYTES) stem = Array.from(stem).slice(0, -1).join("");
     safe = stem + extension;
   }
   safe = safe.replace(/^\.+/, "_").replace(/[. ]+$/, "");
