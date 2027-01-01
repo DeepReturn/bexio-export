@@ -42,13 +42,13 @@ Lohnabrechnungen werden nur mit `--payslips-from 2024-01` gespeichert, ab dem Mo
 | --- | --- |
 | `csv/` | Tabellen für Excel. `journal_readable.csv` ist das Journal mit Kontonummern und Kontonamen |
 | `json/` | Dieselben Daten mit allen Feldern, für andere Programme |
-| `documents/` | PDFs von Offerten, Aufträgen, Rechnungen und Mahnungen |
+| `documents/` | PDFs von Offerten, Aufträgen, Rechnungen und Mahnungen, auf Wunsch auch Lohnabrechnungen |
 | `files/` | Deine hochgeladenen Belege und Dateien, nach Jahr |
 | `manifest.json` | Was gespeichert wurde, was fehlt, und eine Prüfsumme für jede Datei |
 
 Nicht dabei, weil die [Schnittstelle von bexio](https://docs.bexio.com) dafür nichts anbietet: Gutschriften als eigene
 Dokumente, PDFs von Lieferscheinen und Bestellungen, importierte Banktransaktionen sowie ausgetretene Mitarbeitende mit
-ihren Lohnabrechnungen. Speichere diese vor einer Kündigung von Hand in bexio.
+ihren Lohnabrechnungen. Lade diese vor einer Kündigung in bexio von Hand herunter.
 
 Ob nichts fehlt und nichts verändert wurde, prüfst du so:
 

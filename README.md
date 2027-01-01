@@ -93,7 +93,8 @@ bexio-export verify my-bexio-data          # check that nothing is missing or ch
 ```
 
 `--help` lists all options. For a scheduled backup, set the `BEXIO_TOKEN` environment variable
-instead of typing the token. The exit code is 0 when the export is complete and 2 when something is missing.
+instead of typing the token. The exit code is 0 when the export is complete,
+2 when something is missing and 1 when it stopped early.
 
 CSV files use `;` because Swiss Excel expects it. Change it with `--delimiter ,`. Text that a spreadsheet
 would run as a formula gets a leading `'` in the CSV files. The JSON files always keep the original.
