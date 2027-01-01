@@ -67,10 +67,15 @@ async function fetchEnvelope(client: BexioClient, path: string, query: Query): P
   const rows: Row[] = [];
   // Leave the page out of the first request, so that the API says where its numbering starts.
   let page: number | undefined;
+  let previous = "";
   for (;;) {
     const { body } = await client.getJson(path, { ...query, limit: DEFAULT_LIMIT, ...(page === undefined ? {} : { page }) });
     const paging = isRow(body) && isRow(body.paging) ? body.paging : undefined;
     const batch = toRows(body, path);
+    const text = JSON.stringify(batch);
+    // An endpoint that ignores the page would otherwise fill the list with copies of one page.
+    if (batch.length > 0 && text === previous) throw new Error(`${path} sent the same page twice`);
+    previous = text;
     rows.push(...batch);
     const total = typeof paging?.item_count === "number" ? paging.item_count : undefined;
     if (batch.length === 0 || total === undefined || rows.length >= total) {
