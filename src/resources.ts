@@ -84,12 +84,15 @@ export const DOCUMENTS: DocumentResource[] = [
   { name: "expenses", path: "/4.0/expenses", paging: "page", lines: "line_items", optional: true },
 ];
 
-/** Everything that --only and --skip accept. */
-export const GROUPS = [
-  ...LISTS.map((list) => list.name),
-  "contacts",
-  ...DOCUMENTS.map((document) => document.name),
-  "projects",
-  "payroll",
-  "files",
+/** Every area of an export, with the list it starts from. */
+export const AREAS: Pick<ListResource, "name" | "path" | "paging" | "optional">[] = [
+  ...LISTS,
+  { name: "contacts", path: "/2.0/contact", paging: "offset" },
+  ...DOCUMENTS,
+  { name: "projects", path: "/2.0/pr_project", paging: "offset", optional: true },
+  { name: "payroll", path: "/4.0/payroll/employees", paging: "none", optional: true },
+  { name: "files", path: "/3.0/files", paging: "offset" },
 ];
+
+/** Everything that --only and --skip accept. */
+export const GROUPS = AREAS.map((area) => area.name);

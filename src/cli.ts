@@ -4,16 +4,19 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
+import { check } from "./check.ts";
 import { BexioClient, FatalError, describe } from "./client.ts";
 import { Exporter } from "./exporter.ts";
+import { Progress } from "./progress.ts";
 import { GROUPS } from "./resources.ts";
-import { Store } from "./store.ts";
+import { type Manifest, Store } from "./store.ts";
 import { verify } from "./verify.ts";
 
 const HELP = `bexio-export: save all your bexio data to your own computer. Read-only, unofficial.
 
 Usage
   bexio-export [options]          export into a folder, or update an earlier export
+  bexio-export check              show what your token can read, without saving anything
   bexio-export verify [folder]    check that no exported file is missing or changed
 
 Options
@@ -67,7 +70,8 @@ async function main(): Promise<number> {
   if (values.version) return print(version);
 
   if (positionals[0] === "verify" && positionals.length <= 2) return runVerify(resolve(positionals[1] ?? values.out));
-  if (positionals.length > 0) throw new FatalError(`Unknown command "${positionals.join(" ")}". See bexio-export --help.`);
+  const checkOnly = positionals[0] === "check" && positionals.length === 1;
+  if (positionals.length > 0 && !checkOnly) throw new FatalError(`Unknown command "${positionals.join(" ")}". See bexio-export --help.`);
 
   const only = names(values.only, "--only");
   const skip = names(values.skip, "--skip");
@@ -83,12 +87,17 @@ async function main(): Promise<number> {
     cancel.abort();
   });
 
+  const progress = new Progress(process.stderr);
   const client = new BexioClient({
     token: process.env.BEXIO_TOKEN ?? (await askToken()),
     ...(process.env.BEXIO_API_URL ? { baseUrl: process.env.BEXIO_API_URL } : {}),
     signal: cancel.signal,
-    onWait: (seconds) => console.error(`  waiting ${Math.ceil(seconds)}s for bexio's rate limit`),
+    onWait: (seconds) => {
+      progress.clear();
+      console.error(`  waiting ${Math.ceil(seconds)}s for bexio's rate limit`);
+    },
   });
+  if (checkOnly) return runCheck(client);
   const folder = resolve(values.out);
   const store = await Store.open(folder, version);
   await new Exporter(client, store, {
@@ -98,16 +107,50 @@ async function main(): Promise<number> {
     pdfs: !values["no-pdf"],
     refresh: values.refresh,
     delimiter: values.delimiter,
-    log: (message) => console.log(message),
+    log: (message) => {
+      progress.clear();
+      console.log(message);
+    },
+    onProgress: (what, done, total) => progress.update(what, done, total),
   }).run();
 
   const { problems, files } = store.manifest;
   console.log(`\nSaved ${Object.keys(files).length} files to ${folder}`);
+  for (const note of notes(store.manifest, payslipsFrom !== undefined)) console.log(note);
   if (problems.length === 0) return 0;
   console.error(`\n${problems.length} problem(s), so this export is not complete:`);
   for (const problem of problems.slice(0, 20)) console.error(`  ${problem}`);
   if (problems.length > 20) console.error(`  ... and ${problems.length - 20} more in manifest.json`);
   return 2;
+}
+
+async function runCheck(client: BexioClient): Promise<number> {
+  const signs = { ok: "✓", "not available": "-", failed: "!" };
+  const { company, blocked } = await check(client, (name, access, detail) =>
+    console.log(`${signs[access]} ${name}${access === "ok" ? "" : `: ${access} (${detail})`}`),
+  );
+  console.log(`\nThe token works${company ? ` and belongs to "${company}"` : ""}. Nothing was saved.`);
+  if (blocked === 0) return 0;
+  console.error(`${blocked} area(s) marked with ! cannot be read, so an export would not be complete.`);
+  return 2;
+}
+
+/** What is not in the export although nothing went wrong, so that nobody finds out too late. */
+function notes(manifest: Manifest, payslips: boolean): string[] {
+  const withStatus = (status: string) =>
+    Object.entries(manifest.resources).filter(([, result]) => result.status === status).map(([name]) => name);
+  const unavailable = withStatus("not available");
+  const skipped = withStatus("skipped");
+  const payroll = manifest.resources.payroll;
+  return [
+    ...(unavailable.length
+      ? [`Not available with this token: ${unavailable.join(", ")}.\n  If your company uses any of these, export with a user who has full rights.`]
+      : []),
+    ...(skipped.length ? [`Left out by your options: ${skipped.length} area(s), marked "skipped" in manifest.json.`] : []),
+    ...(payroll?.status === "ok" && payroll.count > 0 && !payslips
+      ? ["Payslips were not downloaded. Add --payslips-from with a month, such as 2024-01, to get them."]
+      : []),
+  ];
 }
 
 async function runVerify(folder: string): Promise<number> {

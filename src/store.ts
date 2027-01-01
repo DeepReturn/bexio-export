@@ -16,7 +16,8 @@ export interface FileEntry {
 }
 
 export interface ResourceResult {
-  status: "ok" | "not available" | "failed";
+  /** "skipped": left out by --only or --skip. Files of an earlier run may still be there. */
+  status: "ok" | "not available" | "failed" | "skipped";
   count: number;
   note?: string;
 }
@@ -123,10 +124,17 @@ export async function readManifest(root: string): Promise<Manifest | undefined> 
 }
 
 async function writeAtomic(path: string, bytes: Buffer): Promise<void> {
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const partial = `${path}.partial`;
-  await writeFile(partial, bytes, { mode: 0o600 });
-  await rename(partial, path);
+  try {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    await writeFile(partial, bytes, { mode: 0o600 });
+    await rename(partial, path);
+  } catch (error) {
+    // If one file cannot be written, the others cannot either.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOSPC" || code === "EDQUOT") throw new FatalError("The disk is full. Free some space, then run the same command again to continue.");
+    throw error;
+  }
 }
 
 /** Makes a name from bexio safe as one file name on macOS, Windows and Linux. */

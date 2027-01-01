@@ -6,6 +6,8 @@ type Row = Record<string, unknown>;
 export interface MockOptions {
   /** Return a status to answer with it instead of the data. */
   fail?: (path: string, attempt: number) => number | undefined;
+  /** Return true to cut the connection without an answer. */
+  down?: (path: string) => boolean;
   headers?: Record<string, string>;
   /** Largest page the server is willing to send. */
   maxPage?: number;
@@ -84,6 +86,8 @@ export async function startMock(options: MockOptions = {}, data = sampleData()) 
     requests.push({ method: request.method ?? "", path, authorization: request.headers.authorization });
     const attempt = (attempts.get(path) ?? 0) + 1;
     attempts.set(path, attempt);
+
+    if (options.down?.(path)) return request.socket.destroy();
 
     const send = (status: number, body: unknown, headers: Record<string, string> = {}) => {
       response.writeHead(status, { ...options.headers, ...headers });

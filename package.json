@@ -18,7 +18,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"test/*.test.ts\"",
     "demo": "node demo/run.ts",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   },
   "keywords": [
     "bexio",
