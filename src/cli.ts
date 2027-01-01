@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { check } from "./check.ts";
-import { BexioClient, FatalError, describe } from "./client.ts";
+import { BexioClient, FatalError, describe, plain } from "./client.ts";
 import { Exporter } from "./exporter.ts";
 import { Progress } from "./progress.ts";
 import { GROUPS } from "./resources.ts";
@@ -109,7 +109,7 @@ async function main(): Promise<number> {
     delimiter: values.delimiter,
     log: (message) => {
       progress.clear();
-      console.log(message);
+      console.log(plain(message));
     },
     onProgress: (what, done, total) => progress.update(what, done, total),
   }).run();
@@ -119,7 +119,7 @@ async function main(): Promise<number> {
   for (const note of notes(store.manifest, payslipsFrom !== undefined)) console.log(note);
   if (problems.length === 0) return 0;
   console.error(`\n${problems.length} problem(s), so this export is not complete:`);
-  for (const problem of problems.slice(0, 20)) console.error(`  ${problem}`);
+  for (const problem of problems.slice(0, 20)) console.error(`  ${plain(problem)}`);
   if (problems.length > 20) console.error(`  ... and ${problems.length - 20} more in manifest.json`);
   return 2;
 }
@@ -127,9 +127,9 @@ async function main(): Promise<number> {
 async function runCheck(client: BexioClient): Promise<number> {
   const signs = { ok: "✓", "only own entries": "!", "not available": "-", failed: "!" };
   const { company, blocked } = await check(client, (name, access, detail) =>
-    console.log(`${signs[access]} ${name}${access === "ok" ? "" : `: ${access}${detail ? ` (${detail})` : ""}`}`),
+    console.log(`${signs[access]} ${name}${access === "ok" ? "" : `: ${access}${detail ? ` (${plain(detail)})` : ""}`}`),
   );
-  console.log(`\nThe token works${company ? ` and belongs to "${company}"` : ""}. Nothing was saved.`);
+  console.log(`\nThe token works${company ? ` and belongs to "${plain(company)}"` : ""}. Nothing was saved.`);
   if (blocked === 0) return 0;
   console.error(`${blocked} area(s) marked with ! cannot be read or only in part, so an export would not be complete.`);
   return 2;
@@ -155,7 +155,7 @@ function notes(manifest: Manifest, payslips: boolean): string[] {
 
 async function runVerify(folder: string): Promise<number> {
   const { manifest, checked, broken } = await verify(folder);
-  for (const line of broken) console.error(`! ${line}`);
+  for (const line of broken) console.error(`! ${plain(line)}`);
   console.log(`${checked - broken.length} of ${checked} files are intact.`);
   if (!manifest.complete) console.error("The export itself did not finish without problems. See manifest.json.");
   return broken.length > 0 || !manifest.complete ? 2 : 0;
@@ -191,7 +191,7 @@ function print(text: string): number {
 main().then(
   (code) => (process.exitCode = code),
   (error: unknown) => {
-    console.error(describe(error));
+    console.error(plain(describe(error)));
     process.exitCode = 1;
   },
 );
